@@ -231,17 +231,36 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
             let proj : symbolic_proj = { sv_id = sv.sv_id; proj_ty = ty } in
             let nv = ASymbolic (PNone, AProjBorrows { proj; loans = [] }) in
             let nv : tavalue = { value = nv; ty } in
-            (* Abstraction expression *)
-            let output =
-              ESymbolic
-                ( PNone,
-                  EProjBorrows
-                    { proj = { sv_id = sv.sv_id; proj_ty = ty }; loans = [] } )
-            in
-            let output = { value = output; ty } in
-            let input = { value = EValue (ctx.env, v); ty } in
-            (* *)
-            push_abs r [ nv ] (Some output) (Some input))
+            (* Abstraction expression.
+
+               We introduce an output projection only if the symbolic value
+               contains mutable borrows for the projected region: otherwise
+               there is nothing to give back when the abstraction ends. This
+               is the convention followed when joining two symbolic values
+               (see [match_symbolic_values] in {!InterpMatchCtxs}), and the
+               two must agree: when collapsing a joined context we merge the
+               abstraction introduced here (the value was moved in only one
+               of the branches) with the abstractions introduced there, and
+               an output which appears on only one side would keep its
+               marker forever. *)
+            if
+              ty_has_mut_borrow_for_region_in_set ctx.type_ctx.type_infos
+                (RegionSet.singleton r) ty
+            then
+              let output =
+                ESymbolic
+                  ( PNone,
+                    EProjBorrows
+                      { proj = { sv_id = sv.sv_id; proj_ty = ty }; loans = [] }
+                  )
+              in
+              let output = { value = output; ty } in
+              let input = { value = EValue (ctx.env, v); ty } in
+              push_abs r [ nv ] (Some output) (Some input)
+            else
+              let output = mk_etuple ~borrow_proj:true [] in
+              let input = mk_etuple ~borrow_proj:false [] in
+              push_abs r [ nv ] (Some output) (Some input))
           regions
   in
 
